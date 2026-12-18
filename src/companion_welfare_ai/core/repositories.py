@@ -15,6 +15,12 @@ from companion_welfare_ai.core.models import (
     DogProfile,
     VideoAsset,
 )
+from companion_welfare_ai.core.behavior_labels import (
+    BehaviorLabel,
+    BehaviorReasonCode,
+    legacy_reason_code,
+    normalize_behavior_label,
+)
 
 
 def default_data_dir() -> Path:
@@ -108,7 +114,9 @@ CREATE TABLE IF NOT EXISTS behavior_events (
     start_sec REAL NOT NULL,
     end_sec REAL NOT NULL,
     confidence REAL NOT NULL,
-    is_manual INTEGER NOT NULL DEFAULT 0
+    is_manual INTEGER NOT NULL DEFAULT 0,
+    reason_code TEXT,
+    legacy_label TEXT
 );
 """
 
@@ -128,6 +136,49 @@ class WelfareRepository:
     def _init_db(self) -> None:
         with self._connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(behavior_events)").fetchall()
+            }
+            if "reason_code" not in columns:
+                conn.execute(
+                    "ALTER TABLE behavior_events ADD COLUMN reason_code TEXT"
+                )
+            if "legacy_label" not in columns:
+                conn.execute("ALTER TABLE behavior_events ADD COLUMN legacy_label TEXT")
+
+            # Canonicalize labels already stored by earlier prototype versions.
+            rows = conn.execute(
+                "SELECT id, label, reason_code FROM behavior_events"
+            ).fetchall()
+            for row in rows:
+                raw_label = str(row["label"])
+                try:
+                    label = normalize_behavior_label(raw_label)
+                    reason = row["reason_code"] or legacy_reason_code(raw_label)
+                except ValueError:
+                    label = BehaviorLabel.UNCERTAIN
+                    reason = BehaviorReasonCode.AMBIGUOUS_ACTION
+
+                if label is BehaviorLabel.UNCERTAIN and not reason:
+                    reason = BehaviorReasonCode.AMBIGUOUS_ACTION
+                if label is not BehaviorLabel.UNCERTAIN:
+                    reason = None
+
+                canonical_label = label.value
+                try:
+                    canonical_reason = BehaviorReasonCode(reason).value if reason else None
+                except ValueError:
+                    canonical_reason = BehaviorReasonCode.AMBIGUOUS_ACTION.value
+                if (
+                    raw_label != canonical_label
+                    or row["reason_code"] != canonical_reason
+                ):
+                    conn.execute(
+                        "UPDATE behavior_events SET label = ?, reason_code = ?, "
+                        "legacy_label = COALESCE(legacy_label, ?) WHERE id = ?",
+                        (canonical_label, canonical_reason, raw_label, row["id"]),
+                    )
 
     def create_dog_profile(self, profile: DogProfile) -> DogProfile:
         with self._connect() as conn:
@@ -332,8 +383,9 @@ class WelfareRepository:
                 cur = conn.execute(
                     """
                     INSERT INTO behavior_events (
-                        session_id, label, start_sec, end_sec, confidence, is_manual
-                    ) VALUES (?, ?, ?, ?, ?, ?)
+                        session_id, label, start_sec, end_sec, confidence, is_manual,
+                        reason_code
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         session_id,
@@ -342,6 +394,7 @@ class WelfareRepository:
                         ev.end_sec,
                         ev.confidence,
                         1 if ev.is_manual else 0,
+                        ev.reason_code,
                     ),
                 )
                 ev.session_id = session_id
@@ -354,8 +407,9 @@ class WelfareRepository:
             cur = conn.execute(
                 """
                 INSERT INTO behavior_events (
-                    session_id, label, start_sec, end_sec, confidence, is_manual
-                ) VALUES (?, ?, ?, ?, ?, ?)
+                    session_id, label, start_sec, end_sec, confidence, is_manual,
+                    reason_code
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     event.session_id,
@@ -364,6 +418,7 @@ class WelfareRepository:
                     event.end_sec,
                     event.confidence,
                     1 if event.is_manual else 0,
+                    event.reason_code,
                 ),
             )
             event.id = int(cur.lastrowid)
@@ -376,7 +431,8 @@ class WelfareRepository:
             conn.execute(
                 """
                 UPDATE behavior_events
-                SET label = ?, start_sec = ?, end_sec = ?, confidence = ?, is_manual = ?
+                SET label = ?, start_sec = ?, end_sec = ?, confidence = ?,
+                    is_manual = ?, reason_code = ?
                 WHERE id = ?
                 """,
                 (
@@ -385,6 +441,7 @@ class WelfareRepository:
                     event.end_sec,
                     event.confidence,
                     1 if event.is_manual else 0,
+                    event.reason_code,
                     event.id,
                 ),
             )
@@ -408,6 +465,7 @@ class WelfareRepository:
                 end_sec=float(r["end_sec"]),
                 confidence=float(r["confidence"]),
                 is_manual=bool(r["is_manual"]),
+                reason_code=r["reason_code"],
             )
             for r in rows
         ]

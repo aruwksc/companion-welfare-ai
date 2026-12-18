@@ -14,8 +14,16 @@ from companion_welfare_ai.core.models import (
     DogProfile,
     VideoAsset,
 )
+from companion_welfare_ai.core.behavior_labels import (
+    BEHAVIOUR_LABEL_SET_VERSION,
+    BehaviorLabel,
+    legacy_reason_code,
+    normalize_behavior_label,
+    validate_reason_code,
+)
 from companion_welfare_ai.core.ports import BehaviourPort, PosePort
 from companion_welfare_ai.core.repositories import WelfareRepository, default_data_dir
+from companion_welfare_ai.vision.classifier import BehaviorClassifier
 
 NON_DIAGNOSTIC_NOTICE = (
     "Non-diagnostic notice: Behaviour outputs describe observable movement and posture patterns "
@@ -30,42 +38,6 @@ class _DefaultPoseAdapter:
         h, w = frame.shape[:2] if frame is not None and frame.size > 0 else (0, 0)
         mean_intensity = float(np.mean(frame)) if frame is not None and frame.size > 0 else 0.0
         return {"width": w, "height": h, "mean_intensity": mean_intensity, "keypoints": []}
-
-
-class _DefaultBehaviourAdapter:
-    model_version = "behaviour-heuristic-v0.1"
-
-    def predict_events(
-        self,
-        frames: list[np.ndarray],
-        poses: list[dict[str, Any]],
-        fps: float,
-    ) -> list[dict[str, Any]]:
-        if not frames:
-            return []
-        safe_fps = fps if fps and fps > 0 else 1.0
-        duration_sec = round(len(frames) / safe_fps, 2)
-        intensities = [float(p.get("mean_intensity", 0.0)) for p in poses]
-        diffs = [
-            abs(intensities[i] - intensities[i - 1]) for i in range(1, len(intensities))
-        ]
-        avg_motion = float(np.mean(diffs)) if diffs else 0.0
-
-        if avg_motion > 4.0:
-            label = "active_movement"
-            confidence = 0.68
-        else:
-            label = "resting_or_low_motion"
-            confidence = 0.62
-
-        return [
-            {
-                "label": label,
-                "start_sec": 0.0,
-                "end_sec": max(0.5, duration_sec),
-                "confidence": confidence,
-            }
-        ]
 
 
 class CompanionWelfareService:
@@ -86,7 +58,7 @@ class CompanionWelfareService:
         self.videos_dir.mkdir(parents=True, exist_ok=True)
         self.reports_dir.mkdir(parents=True, exist_ok=True)
         self.pose_adapter: PosePort = pose_adapter or _DefaultPoseAdapter()
-        self.behaviour_adapter: BehaviourPort = behaviour_adapter or _DefaultBehaviourAdapter()
+        self.behaviour_adapter: BehaviourPort = behaviour_adapter or BehaviorClassifier()
         self.sample_stride = max(1, int(sample_stride))
 
     def create_dog(self, name: str, breed: str = "", age_years: float | None = None, notes: str = "") -> DogProfile:
@@ -212,15 +184,22 @@ class CompanionWelfareService:
 
             events: list[BehaviorEvent] = []
             for item in raw_events:
+                raw_label = str(item["label"])
+                label = normalize_behavior_label(raw_label)
+                reason = item.get("reason_code") or legacy_reason_code(raw_label)
+                if label is BehaviorLabel.UNCERTAIN and reason is None:
+                    reason = "AMBIGUOUS_ACTION"
+                reason = validate_reason_code(label, reason)
                 events.append(
                     BehaviorEvent(
                         id=None,
                         session_id=int(session.id),
-                        label=str(item["label"]),
+                        label=label.value,
                         start_sec=float(item["start_sec"]),
                         end_sec=float(item["end_sec"]),
                         confidence=float(item["confidence"]),
                         is_manual=False,
+                        reason_code=reason.value if reason else None,
                     )
                 )
 
@@ -228,6 +207,7 @@ class CompanionWelfareService:
             summary = {
                 "sampled_frames": len(frames),
                 "event_count": len(saved_events),
+                "behavior_label_set_version": BEHAVIOUR_LABEL_SET_VERSION,
                 "non_diagnostic_notice": NON_DIAGNOSTIC_NOTICE,
             }
             self.repository.update_session_result(
@@ -254,17 +234,27 @@ class CompanionWelfareService:
         start_sec: float,
         end_sec: float,
         confidence: float = 1.0,
+        reason_code: str | None = None,
     ) -> BehaviorEvent:
         if end_sec < start_sec:
             raise ValueError("end_sec must be greater than or equal to start_sec")
+        normalized_label = normalize_behavior_label(label)
+        normalized_reason = reason_code or legacy_reason_code(label)
+        if normalized_label is BehaviorLabel.UNCERTAIN and normalized_reason is None:
+            normalized_reason = "AMBIGUOUS_ACTION"
+        normalized_reason = validate_reason_code(
+            normalized_label,
+            normalized_reason,
+        )
         ev = BehaviorEvent(
             id=None,
             session_id=session_id,
-            label=label.strip(),
+            label=normalized_label.value,
             start_sec=float(start_sec),
             end_sec=float(end_sec),
             confidence=float(confidence),
             is_manual=True,
+            reason_code=normalized_reason.value if normalized_reason else None,
         )
         return self.repository.add_event(ev)
 
@@ -278,6 +268,7 @@ class CompanionWelfareService:
             "dog_id": session.dog_id,
             "video_id": session.video_id,
             "model_version": session.model_version,
+            "behavior_label_set_version": BEHAVIOUR_LABEL_SET_VERSION,
             "status": session.status,
             "non_diagnostic_notice": NON_DIAGNOSTIC_NOTICE,
             "events": [
@@ -288,6 +279,7 @@ class CompanionWelfareService:
                     "end_sec": e.end_sec,
                     "confidence": e.confidence,
                     "is_manual": e.is_manual,
+                    "reason_code": e.reason_code,
                 }
                 for e in events
             ],
@@ -308,6 +300,7 @@ class CompanionWelfareService:
             f"- **Dog ID:** {report['dog_id']}",
             f"- **Video ID:** {report['video_id']}",
             f"- **Model version:** `{report['model_version']}`",
+            f"- **Behaviour label set version:** `{report['behavior_label_set_version']}`",
             f"- **Status:** {report['status']}",
             "",
             f"> {report['non_diagnostic_notice']}",
@@ -318,12 +311,12 @@ class CompanionWelfareService:
         if not report["events"]:
             lines.append("_No behaviour events recorded._")
         else:
-            lines.append("| Interval (s) | Label | Confidence | Source |")
-            lines.append("|---|---|---:|---|")
+            lines.append("| Interval (s) | Label | Reason | Confidence | Source |")
+            lines.append("|---|---|---|---:|---|")
             for ev in report["events"]:
                 src_label = "manual" if ev["is_manual"] else "model"
                 lines.append(
-                    f"| {ev['start_sec']:.2f} - {ev['end_sec']:.2f} | {ev['label']} | {ev['confidence']:.2f} | {src_label} |"
+                    f"| {ev['start_sec']:.2f} - {ev['end_sec']:.2f} | {ev['label']} | {ev['reason_code'] or ''} | {ev['confidence']:.2f} | {src_label} |"
                 )
 
         target.write_text("\n".join(lines) + "\n", encoding="utf-8")

@@ -8,6 +8,10 @@ The first evaluation is a feasibility study. Results must be reported as prelimi
 
 ## 2. Behaviour label set
 
+**Label set version: 1.0.0.** The canonical application definitions live in
+`src/companion_welfare_ai/core/behavior_labels.py`. Changes to labels or their
+meaning require a version update and corresponding changes to this protocol.
+
 Use one primary label at a time for a single visible dog. Labels describe what can be seen, not why the dog is doing it.
 
 | Label | Operational definition | Include | Do not infer |
@@ -21,6 +25,15 @@ Use one primary label at a time for a single visible dog. Labels describe what c
 | `UNCERTAIN` | The behaviour cannot be labelled reliably from the video. | Occlusion, poor image quality, multiple dogs that cannot be separated, or ambiguous action. Add a reason code. | A confident class prediction. |
 
 `OTHER` and `UNCERTAIN` are required fallback labels. Do not force ambiguous clips into one of the behaviour classes. A separate optional reason code may be recorded: `OCCLUDED`, `LOW_RESOLUTION`, `OUT_OF_FRAME`, `MULTIPLE_DOGS`, or `AMBIGUOUS_ACTION`.
+
+Application events require a reason for `UNCERTAIN` and omit it for other labels.
+The previous `active_movement` and `resting_or_low_motion` intensity heuristics
+do not establish locomotion or resting. Both map to `UNCERTAIN` with
+`AMBIGUOUS_ACTION`. The manual legacy label `head_shake` maps to `OTHER`.
+Unrecognised stored labels map to `UNCERTAIN` with `AMBIGUOUS_ACTION`; the
+original value is retained in the database's `legacy_label` column. New unknown
+labels are rejected. The current classifier returns `UNCERTAIN` until a
+validated behaviour classifier is available.
 
 ## 3. Video annotation rules
 

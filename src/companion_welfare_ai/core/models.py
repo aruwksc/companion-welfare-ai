@@ -50,6 +50,7 @@ class BehaviorEvent:
     end_sec: float
     confidence: float
     is_manual: bool = False
+    reason_code: str | None = None
 
 
 @dataclass

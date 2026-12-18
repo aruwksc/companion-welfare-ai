@@ -25,6 +25,11 @@ from PySide6.QtWidgets import (
 )
 
 from companion_welfare_ai.core.models import AnalysisSession, DogProfile, VideoAsset
+from companion_welfare_ai.core.behavior_labels import (
+    BEHAVIOR_LABELS,
+    BEHAVIOR_REASON_CODES,
+    BehaviorLabel,
+)
 from companion_welfare_ai.core.repositories import WelfareRepository, default_data_dir
 from companion_welfare_ai.core.services import CompanionWelfareService, NON_DIAGNOSTIC_NOTICE
 
@@ -143,9 +148,9 @@ class MainWindow(QMainWindow):
         timeline_box = QGroupBox("4. Event Timeline & Manual Annotation")
         timeline_layout = QVBoxLayout(timeline_box)
 
-        self.events_table = QTableWidget(0, 5)
+        self.events_table = QTableWidget(0, 6)
         self.events_table.setHorizontalHeaderLabels(
-            ["Start (s)", "End (s)", "Label", "Confidence", "Source"]
+            ["Start (s)", "End (s)", "Label", "Reason", "Confidence", "Source"]
         )
         self.events_table.cellClicked.connect(self._on_event_row_clicked)
         timeline_layout.addWidget(self.events_table)
@@ -155,13 +160,20 @@ class MainWindow(QMainWindow):
         self.ev_start_input.setPlaceholderText("Start s (e.g. 1.0)")
         self.ev_end_input = QLineEdit()
         self.ev_end_input.setPlaceholderText("End s (e.g. 3.0)")
-        self.ev_label_input = QLineEdit()
-        self.ev_label_input.setPlaceholderText("Observation label")
+        self.ev_label_input = QComboBox()
+        self.ev_label_input.addItems(BEHAVIOR_LABELS)
+        self.ev_reason_input = QComboBox()
+        self.ev_reason_input.addItem("No reason", "")
+        for reason in BEHAVIOR_REASON_CODES:
+            self.ev_reason_input.addItem(reason, reason)
+        self.ev_reason_input.setEnabled(False)
+        self.ev_label_input.currentTextChanged.connect(self._on_label_changed)
         self.add_ev_btn = QPushButton("Add Event")
         self.add_ev_btn.clicked.connect(self._on_add_manual_event)
         add_ev_row.addWidget(self.ev_start_input)
         add_ev_row.addWidget(self.ev_end_input)
         add_ev_row.addWidget(self.ev_label_input)
+        add_ev_row.addWidget(self.ev_reason_input)
         add_ev_row.addWidget(self.add_ev_btn)
         timeline_layout.addLayout(add_ev_row)
         right_layout.addWidget(timeline_box)
@@ -348,9 +360,10 @@ class MainWindow(QMainWindow):
             self.events_table.setItem(row_idx, 0, QTableWidgetItem(f"{ev.start_sec:.2f}"))
             self.events_table.setItem(row_idx, 1, QTableWidgetItem(f"{ev.end_sec:.2f}"))
             self.events_table.setItem(row_idx, 2, QTableWidgetItem(ev.label))
-            self.events_table.setItem(row_idx, 3, QTableWidgetItem(f"{ev.confidence:.2f}"))
+            self.events_table.setItem(row_idx, 3, QTableWidgetItem(ev.reason_code or ""))
+            self.events_table.setItem(row_idx, 4, QTableWidgetItem(f"{ev.confidence:.2f}"))
             self.events_table.setItem(
-                row_idx, 4, QTableWidgetItem("manual" if ev.is_manual else "model")
+                row_idx, 5, QTableWidgetItem("manual" if ev.is_manual else "model")
             )
 
     def _on_event_row_clicked(self, row: int, _col: int) -> None:
@@ -365,6 +378,10 @@ class MainWindow(QMainWindow):
         except ValueError:
             pass
 
+    def _on_label_changed(self, label: str) -> None:
+        self.ev_reason_input.setEnabled(label == BehaviorLabel.UNCERTAIN.value)
+        self.ev_reason_input.setCurrentIndex(0)
+
     def _on_add_manual_event(self) -> None:
         if self._current_session is None or self._current_session.id is None:
             QMessageBox.warning(self, "Manual Event", "Run or select an analysis session first.")
@@ -372,13 +389,14 @@ class MainWindow(QMainWindow):
         try:
             start_sec = float(self.ev_start_input.text().strip())
             end_sec = float(self.ev_end_input.text().strip())
-            label = self.ev_label_input.text().strip()
-            if not label:
-                raise ValueError("Observation label must not be empty")
-            self.service.add_manual_event(self._current_session.id, label, start_sec, end_sec)
+            label = self.ev_label_input.currentText()
+            reason = self.ev_reason_input.currentData() or None
+            self.service.add_manual_event(
+                self._current_session.id, label, start_sec, end_sec, reason_code=reason
+            )
             self.ev_start_input.clear()
             self.ev_end_input.clear()
-            self.ev_label_input.clear()
+            self.ev_reason_input.setCurrentIndex(0)
             self._populate_events()
             self._on_preview_report()
         except Exception as exc:
@@ -391,15 +409,17 @@ class MainWindow(QMainWindow):
         report = self.service.build_report(self._current_session.id)
         lines = [
             f"Session #{report['session_id']} | Model: {report['model_version']} | Status: {report['status']}",
+            f"Behaviour label set: v{report['behavior_label_set_version']}",
             report["non_diagnostic_notice"],
             "",
             "Events:",
         ]
         for ev in report["events"]:
             src = "manual" if ev["is_manual"] else "model"
+            reason = f", reason={ev['reason_code']}" if ev["reason_code"] else ""
             lines.append(
                 f"  - [{ev['start_sec']:.2f}s - {ev['end_sec']:.2f}s] {ev['label']} "
-                f"(conf={ev['confidence']:.2f}, {src})"
+                f"(conf={ev['confidence']:.2f}{reason}, {src})"
             )
         self.report_preview.setPlainText("\n".join(lines))
 
