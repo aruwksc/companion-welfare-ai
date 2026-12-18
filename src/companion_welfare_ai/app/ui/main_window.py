@@ -32,6 +32,7 @@ from companion_welfare_ai.core.behavior_labels import (
 )
 from companion_welfare_ai.core.repositories import WelfareRepository, default_data_dir
 from companion_welfare_ai.core.services import CompanionWelfareService, NON_DIAGNOSTIC_NOTICE
+from companion_welfare_ai.vision.pose_adapter import OnnxPoseAdapter
 
 
 class MainWindow(QMainWindow):
@@ -43,6 +44,12 @@ class MainWindow(QMainWindow):
         self.service = service or CompanionWelfareService(
             repository=WelfareRepository(default_data_dir() / "companion_welfare.sqlite3"),
             data_dir=default_data_dir(),
+            pose_adapter=OnnxPoseAdapter(
+                model_version=(
+                    "sha256:"
+                    "a05aa3d12cd390fe9a149a7dcd1f37de3746f8a40c6fd5bf628b7e8ab95aa269"
+                )
+            ),
         )
 
         self._current_video: VideoAsset | None = None
