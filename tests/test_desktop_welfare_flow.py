@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 
 from companion_welfare_ai.app.ui.main_window import MainWindow
 from companion_welfare_ai.core.repositories import WelfareRepository
+from companion_welfare_ai.core.behavior_labels import BehaviorLabel
 from companion_welfare_ai.core.services import CompanionWelfareService, NON_DIAGNOSTIC_NOTICE
 
 
@@ -93,7 +94,7 @@ def test_sys04_sys05_sys06_persistence_manual_events_and_report(tmp_path: Path) 
     # SYS-06: report includes non-diagnostic notice and can be exported
     report = svc.build_report(session.id)
     assert NON_DIAGNOSTIC_NOTICE in report["non_diagnostic_notice"]
-    assert any(ev["label"] == "head_shake" and ev["is_manual"] for ev in report["events"])
+    assert any(ev["label"] == "OTHER" and ev["is_manual"] for ev in report["events"])
 
     exported = svc.export_report_markdown(session.id)
     assert exported.exists()
