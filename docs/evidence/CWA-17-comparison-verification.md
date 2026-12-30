@@ -1,13 +1,20 @@
-# Verification of Existing Systems Comparison Evidence (CWA-17)
+# CWA-17 Comparison Verification
 
-## Purpose
-Verify the accuracy, completeness, and traceability of claims made in `docs/existing-systems-comparison.md` (`CWA-7`) against project requirements and architectural constraints.
+## Evidence reviewed
 
-## Verification Checklist
-- [x] **Category Coverage**: Verified inclusion of wearable/collar systems (Fi, Whistle, PetPace), cloud camera ecosystems (Furbo, Petcube), and open-source pose-tracking pipelines (DeepLabCut, SLEAP).
-- [x] **Storage & Privacy Claims**: Verified that commercial collar/camera systems rely on vendor cloud backends and accounts, whereas Companion Welfare AI operates offline with local SQLite (`WelfareRepository`) and consent-gated file access (`SYS-01`, `SYS-02`).
-- [x] **Capability & Limitation Balance**: Confirmed that comparison explicitly notes Companion Welfare AI's scope boundary (offline video clip review rather than 24/7 live hardware streaming) alongside its advantages (no proprietary collar needed, manual timeline annotation, non-diagnostic report export).
-- [x] **Requirement & Non-Diagnostic Alignment**: Verified consistency with `docs/requirements.md`, `docs/interview-hypothesis-synthesis.md` (`CWA-21`), and `NON_DIAGNOSTIC_NOTICE` enforcement (`SYS-06`).
+The comparison in [existing-systems-comparison.md](../existing-systems-comparison.md) cites vendor pages for product features and project documentation for research workflows. Sources were accessed on 30 December 2026. Vendor statements do not establish independent comparative performance.
 
-## Verification Outcome
-All comparative claims in `docs/existing-systems-comparison.md` are verified and consistent with the implemented desktop architecture and project scope.
+| Claim | Evidence | Outcome |
+| --- | --- | --- |
+| Default service pose | `core/services.py`, `_DefaultPoseAdapter` | Stub returns frame dimensions, mean brightness and no keypoints. |
+| Desktop pose path | `app/ui/main_window.py`, `vision/pose_adapter.py` | UI passes OnnxPoseAdapter. Without a crop it uses the full frame and emits a warning. Runtime requires the local model. |
+| Behaviour classification | `vision/classifier.py` | Returns UNCERTAIN with AMBIGUOUS_ACTION for nonempty input. Validated classification remains pending. |
+| Consent and persistence | `core/services.py`, `core/repositories.py` | Import and analysis check active consent. Records and copied videos are stored locally. |
+| Model export | [ONNX export](../ml/onnx-export.md) | Random-input smoke test reported output shape (1,17,64,48) and a rounded maximum difference of 0.000000. This checks numerical agreement on that input. |
+| Pilot runtime | [Model comparison](../ml/model-comparison.md) | Base 2.42 s and Large 4.90 s on the same 20 frames in Colab Tesla T4. Confidence is not accuracy. |
+| Model accuracy | No annotated evaluation in the recorded pilot | Pending evaluation on independently labelled dog videos. |
+| External comparison | [Sources and access dates](../existing-systems-comparison.md) | Feature descriptions are limited to the cited pages. No head-to-head test is recorded. |
+
+## Review and traceability
+
+CWA-17 updates the comparison and [submission summary](../pre-defense-submission-summary.md). Link the reviewed pull request and its merge commit here after review. Review and merge are pending.
