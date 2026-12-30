@@ -1,6 +1,6 @@
 # CWA-40: Pose, ML Integration, and Behaviour Classifier Technology Comparison
 
-**Status:** Decision outcome recorded. The team selected the options below for the prototype. Detailed ADR records should use the same decisions and retain the open conditions listed in this document.
+**Status:** Prototype selections recorded. Formal approval details remain pending in the individual ADRs.
 
 ## 1. Purpose and decision scope
 
@@ -93,3 +93,11 @@ The team selected a **transparent pose-rule baseline** and a **scikit-learn Rand
 7. scikit-learn source licence: https://github.com/scikit-learn/scikit-learn/blob/main/COPYING
 8. ONNX Runtime source licence: https://github.com/microsoft/onnxruntime/blob/main/LICENSE
 9. PyTorch source licence: https://github.com/pytorch/pytorch/blob/main/LICENSE
+
+## Decision records
+
+- [ADR-0002: Pose estimation](../adr/ADR-0002-pose-estimation.md)
+- [ADR-0003: ML integration](../adr/ADR-0003-ml-integration.md)
+- [ADR-0006: Behaviour classification](../adr/ADR-0006-behaviour-classifier.md)
+
+The separate worker and trained classifier are target designs. The current service calls adapters in process and the classifier returns UNCERTAIN. Link the reviewed CWA-40 PR and merge commit in each ADR after review.

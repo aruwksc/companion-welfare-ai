@@ -16,7 +16,7 @@ Editable Mermaid source: [`diagrams/src/system-architecture.mmd`](../diagrams/sr
 | Application API and core services | The UI entry point; media/session handling and analysis orchestration | SYS-02, SYS-03 |
 | Repository and local database | Persist profiles, consent state, session metadata, and event records locally | SYS-04 |
 | Local video folder | Keep imported video on the user's device and supply sampled frames to analysis | SYS-01 |
-| Local ML worker | Sample frames; call a pose adapter; track/smooth keypoints; extract temporal features; classify observable events | SYS-03, SYS-05 |
+| ML integration | Current UI calls service adapters in process. A separate local worker is the target design under ADR-0003. | SYS-03, SYS-05 |
 | Versioned model package | Supply models to the worker through a validated local package | SYS-03 |
 | Report service | Present results with timestamps, confidence, model version, and non-diagnostic notice | SYS-05, SYS-06 |
 
@@ -24,11 +24,11 @@ Editable Mermaid source: [`diagrams/src/system-architecture.mmd`](../diagrams/sr
 
 1. The owner reviews consent and imports a video through the desktop UI.
 2. The media service stores the session and video locally. The application API mediates UI requests; services access persisted data through the repository.
-3. The orchestrator sends an analysis request to the separate local worker. The worker reads local frames and a verified model package, then returns event labels, intervals, confidence, and model version.
+3. The current service calls the pose and behaviour adapters in process. The target worker contract in ADR-0003 will return event labels, intervals, confidence and model version. The current behaviour classifier returns UNCERTAIN pending validation.
 4. The core stores results locally and makes them available to the timeline and report service.
 5. The user reviews, corrects, or exports the result. No external server is part of the depicted analysis flow.
 
-The dashed privacy boundary in the diagram encloses the user-device components and local storage. External video input and a model package are shown as inputs; the diagram does not imply that user video or profile data is uploaded.
+The diagram shows the target worker boundary. The dashed privacy boundary in the diagram encloses the user-device components and local storage. External video input and a model package are shown as inputs; the diagram does not imply that user video or profile data is uploaded.
 
 ## Technology decision status
 
@@ -37,3 +37,11 @@ The current repository does not contain canonical ADR-0001 or ADR-0004 records. 
 ## Requirement alignment
 
 System-level constraints traced by the diagram are listed in [`docs/requirements.md`](requirements.md). The diagram is technology-neutral where the repository has no accepted ADR. Update the source and regenerate the PNG export after an agreed architecture decision changes a component or data flow.
+
+## ML decisions
+
+The prototype pose selection is ViTPose++ Base with the AP-10K expert through ONNX Runtime. The target integration is a separate local worker. The proposed behaviour comparison uses pose rules and Random Forest on dog-separated labelled data. Formal approval and implementation status are recorded in the individual ADRs.
+
+- [ADR-0002](adr/ADR-0002-pose-estimation.md)
+- [ADR-0003](adr/ADR-0003-ml-integration.md)
+- [ADR-0006](adr/ADR-0006-behaviour-classifier.md)
