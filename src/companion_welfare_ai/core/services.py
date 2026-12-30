@@ -21,6 +21,7 @@ from companion_welfare_ai.core.behavior_labels import (
     normalize_behavior_label,
     validate_reason_code,
 )
+from companion_welfare_ai.core.event_validation import validate_event
 from companion_welfare_ai.core.ports import BehaviourPort, PosePort
 from companion_welfare_ai.core.repositories import WelfareRepository, default_data_dir
 from companion_welfare_ai.vision.classifier import BehaviorClassifier
@@ -190,6 +191,7 @@ class CompanionWelfareService:
                 if label is BehaviorLabel.UNCERTAIN and reason is None:
                     reason = "AMBIGUOUS_ACTION"
                 reason = validate_reason_code(label, reason)
+                validate_event(label, float(item["start_sec"]), float(item["end_sec"]), float(item["confidence"]), reason)
                 events.append(
                     BehaviorEvent(
                         id=None,
@@ -246,6 +248,7 @@ class CompanionWelfareService:
             normalized_label,
             normalized_reason,
         )
+        validate_event(normalized_label, float(start_sec), float(end_sec), float(confidence), normalized_reason)
         ev = BehaviorEvent(
             id=None,
             session_id=session_id,

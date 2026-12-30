@@ -102,6 +102,13 @@ class OnnxPoseAdapter:
         bbox.validate()
 
         frame_height, frame_width = frame_bgr.shape[:2]
+        if (
+            frame_width == 0 or frame_height == 0
+            or bbox.right <= 0 or bbox.bottom <= 0
+            or bbox.left >= frame_width or bbox.top >= frame_height
+        ):
+            raise ValueError("Bounding box does not overlap the video frame.")
+
 
         left = max(
             0,
